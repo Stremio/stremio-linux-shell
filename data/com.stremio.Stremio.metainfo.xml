@@ -50,6 +50,14 @@
     <launchable type="desktop-id">com.stremio.Stremio.desktop</launchable>
 
     <releases>
+        <release version="1.3.1" date="2026-12-07">
+            <description>
+                <p>Fix bold subtitles support</p>
+                <p>Fix window border not removed when decorations are disabled</p>
+                <p>Fix UI freezing on NVIDIA proprietary driver</p>
+                <p>Fix trailers not playing</p>
+            </description>
+        </release>
         <release version="1.3.0" date="2026-11-17">
             <description>
                 <p>Add preference to set custom mpv config file</p>
