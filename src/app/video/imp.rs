@@ -38,9 +38,27 @@ type Submit = Box<dyn FnOnce(&Mpv, u64) -> libmpv2::Result<()>>;
 struct Control {
     name: String,
     submit: Submit,
+    absolute_seek: bool,
 }
 
 impl Control {
+    fn is_absolute_seek(name: &str, args: &[String]) -> bool {
+        name == "seek"
+            && matches!(args, [_, flags, ..] if matches!(
+                flags.split('+').next(),
+                Some("absolute" | "absolute-percent")
+            ))
+    }
+
+    fn queue(self, controls: &mut VecDeque<Self>) {
+        // Only replace the unsent tail. Relative seeks and intervening controls
+        // may depend on the previous target.
+        if self.absolute_seek && controls.back().is_some_and(|last| last.absolute_seek) {
+            controls.pop_back();
+        }
+        controls.push_back(self);
+    }
+
     fn is_subtitle(&self) -> bool {
         matches!(self.name.as_str(), "sub-add" | "sub-remove")
     }
@@ -157,7 +175,7 @@ impl Video {
     }
 
     fn enqueue(&self, control: Control) {
-        self.controls.borrow_mut().push_back(control);
+        control.queue(&mut self.controls.borrow_mut());
         self.dispatch();
     }
 
@@ -188,6 +206,7 @@ impl Video {
 
         let command = name.clone();
         self.enqueue(Control {
+            absolute_seek: Control::is_absolute_seek(&name, &args),
             name,
             submit: Box::new(move |mpv, id| {
                 let args: Vec<_> = args.iter().map(String::as_str).collect();
@@ -205,6 +224,7 @@ impl Video {
     pub fn set_property<T: SetData + 'static>(&self, name: &str, value: T) {
         let property = name.to_owned();
         self.enqueue(Control {
+            absolute_seek: matches!(name, "time-pos" | "percent-pos"),
             name: name.to_owned(),
             submit: Box::new(move |mpv, id| mpv.set_property_async(&property, value, id)),
         });
@@ -376,5 +396,49 @@ impl GLAreaImpl for Video {
         }
 
         Propagation::Stop
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn command(name: &str, args: &[&str]) -> Control {
+        let args = args.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        Control {
+            name: name.into(),
+            absolute_seek: Control::is_absolute_seek(name, &args),
+            submit: Box::new(|_, _| unreachable!()),
+        }
+    }
+
+    #[test]
+    fn keeps_latest_queued_target() {
+        let mut queue = VecDeque::new();
+        command("seek", &["30", "absolute"]).queue(&mut queue);
+        command("seek", &["10", "absolute+exact"]).queue(&mut queue);
+        let mut latest = command("seek", &["40", "absolute-percent"]);
+        latest.name = "latest".into();
+        latest.queue(&mut queue);
+        assert_eq!(queue.len(), 1);
+        assert_eq!(queue[0].name, "latest");
+    }
+
+    #[test]
+    fn preserves_relative_seeks_and_ordering() {
+        for barrier in [
+            command("seek", &["5"]),
+            command("seek", &["5", "relative+exact"]),
+            command("seek", &["5", "relative-percent"]),
+            command("cycle", &["pause"]),
+            command("loadfile", &["movie"]),
+            command("stop", &[]),
+        ] {
+            let mut queue = VecDeque::new();
+            command("seek", &["30", "absolute"]).queue(&mut queue);
+            barrier.queue(&mut queue);
+            command("seek", &["40", "absolute"]).queue(&mut queue);
+            assert_eq!(queue.len(), 3);
+        }
     }
 }
