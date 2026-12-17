@@ -158,6 +158,21 @@ impl ApplicationImpl for Application {
                             let message = ipc::create_response(IpcEvent::Fullscreen(state));
                             webview.send(&message);
                         }
+                        IpcEvent::PictureInPicture(state) => {
+                            if state && window.is_fullscreen() {
+                                let message = ipc::create_response(IpcEvent::Fullscreen(false));
+                                webview.send(&message);
+                            }
+
+                            if window.picture_in_picture() == state {
+                                // no change: answer with the current state
+                                let message =
+                                    ipc::create_response(IpcEvent::PictureInPicture(state));
+                                webview.send(&message);
+                            } else {
+                                window.set_picture_in_picture(state);
+                            }
+                        }
                         IpcEvent::InterfaceScale(scale) => {
                             webview.set_interface_scale(scale);
                         }
@@ -227,6 +242,16 @@ impl ApplicationImpl for Application {
                 } else {
                     window.open_uri(data);
                 }
+            }
+        ));
+
+        window.connect_picture_in_picture_notify(clone!(
+            #[weak]
+            webview,
+            move |window| {
+                let message =
+                    ipc::create_response(IpcEvent::PictureInPicture(window.picture_in_picture()));
+                webview.send(&message);
             }
         ));
 

@@ -18,6 +18,11 @@ pub struct IpcMessageRequestWinSetVisilibty {
 }
 
 #[derive(Deserialize, Debug)]
+pub struct IpcMessageRequestWinSetPip {
+    enabled: bool,
+}
+
+#[derive(Deserialize, Debug)]
 pub struct IpcMessageRequestWinSetInterfaceScale {
     scale: u16,
 }
@@ -64,6 +69,12 @@ impl TryFrom<IpcMessageRequest> for IpcEvent {
                                         .map_err(|_| "Invalid win-set-visibility object")?;
 
                                 Ok(IpcEvent::Fullscreen(data.fullscreen))
+                            }
+                            "win-set-pip" => {
+                                let data: IpcMessageRequestWinSetPip = serde_json::from_value(data)
+                                    .map_err(|_| "Invalid win-set-pip object")?;
+
+                                Ok(IpcEvent::PictureInPicture(data.enabled))
                             }
                             "win-set-interface-scale" => {
                                 let data: IpcMessageRequestWinSetInterfaceScale =
