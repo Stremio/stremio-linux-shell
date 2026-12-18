@@ -98,20 +98,21 @@ impl Video {
         }
     }
 
-    fn unobserve_properties(&self) {
-        if let Err(e) = self.mpv.borrow().unobserve_property(0) {
-            error!("Failed to unobserve properties: {e}");
-        }
-    }
-
     pub fn send_command(&self, name: &str, args: &[&str]) {
         if let Err(e) = self.mpv.borrow().command(name, args) {
             error!("Failed to send command {name}: {e}");
         }
     }
 
-    pub fn observe_property(&self, name: &str, format: Format) {
-        if let Err(e) = self.mpv.borrow().observe_property(name, format, 0) {
+    pub fn observe_property(&self, name: &str, format: Format, id: u64) {
+        // EndFile for the previous stream can arrive after the next stream
+        // subscribes. Refresh only this property, preserving its initial event.
+        let mpv = self.mpv.borrow();
+        if let Err(e) = mpv.unobserve_property(id) {
+            error!("Failed to unobserve property {name}: {e}");
+            return;
+        }
+        if let Err(e) = mpv.observe_property(name, format, id) {
             error!("Failed to observe property {name}: {e}");
         }
     }
@@ -205,7 +206,6 @@ impl WidgetImpl for Video {
                                         };
 
                                         object.emit_by_name::<()>("playback-ended", &[&reason]);
-                                        video.unobserve_properties();
                                     }
                                     _ => {}
                                 });
