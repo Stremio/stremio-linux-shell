@@ -1,4 +1,9 @@
-use std::{cell::Cell, fs::File, os::fd::AsFd, sync::Arc};
+use std::{
+    cell::{Cell, RefCell},
+    fs::File,
+    os::fd::AsFd,
+    sync::Arc,
+};
 
 use adw::prelude::*;
 use adw::subclass::prelude::*;
@@ -18,10 +23,10 @@ use gtk::{
     prelude::WidgetExt,
 };
 use tokio::sync::Mutex;
-use tracing::error;
+use tracing::{debug, error};
 
 use crate::{
-    app::{config::APP_ID, ext::ASHPDExt},
+    app::{config::APP_ID, ext::ASHPDExt, window::x11::X11ScreenSaver},
     spawn_local,
     utils::IS_DESKTOP_KDE,
 };
@@ -37,6 +42,7 @@ pub struct Window {
     #[template_child]
     pub overlay: TemplateChild<gtk::Overlay>,
     pub inhibit_request: Arc<Mutex<Option<Request<()>>>>,
+    x11_screensaver: RefCell<Option<X11ScreenSaver>>,
 }
 
 impl Window {
@@ -54,6 +60,18 @@ impl Window {
     }
 
     pub fn disable_idling(&self) {
+        let mut x11_screensaver = self.x11_screensaver.borrow_mut();
+        if x11_screensaver.is_none() {
+            match X11ScreenSaver::inhibit() {
+                Ok(screensaver) => {
+                    debug!("Inhibited X11 screen saver and DPMS");
+                    *x11_screensaver = Some(screensaver);
+                }
+                Err(e) => debug!("X11 screen saver inhibition unavailable: {e}"),
+            }
+        }
+        drop(x11_screensaver);
+
         let inhibit_request = self.inhibit_request.clone();
         let identifier = self.window_identifier();
 
@@ -85,6 +103,10 @@ impl Window {
     }
 
     pub fn enable_idling(&self) {
+        if self.x11_screensaver.borrow_mut().take().is_some() {
+            debug!("Released X11 screen saver and DPMS inhibition");
+        }
+
         let inhibit_request = self.inhibit_request.clone();
 
         spawn_local!(async move {
