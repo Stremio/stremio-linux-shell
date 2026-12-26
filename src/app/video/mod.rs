@@ -26,33 +26,23 @@ impl Default for Video {
 }
 
 impl Video {
-    pub fn connect_mpv_property_change<T: Fn(&str, Value) + 'static>(&self, callback: T) {
+    pub fn connect_mpv_property_change<T: Fn(&str, Option<Value>) + 'static>(&self, callback: T) {
         self.connect_closure(
             "property-changed",
             false,
-            closure_local!(move |_: Video, name: &str, value: Variant| {
-                match name {
-                    name if FLOAT_PROPERTIES.contains(&name) => {
-                        if let Some(value) = value.get::<f64>() {
-                            callback(name, Value::Number(Number::from_f64(value).unwrap()))
-                        }
-                    }
-                    name if BOOL_PROPERTIES.contains(&name) => {
-                        if let Some(value) = value.get::<bool>() {
-                            callback(name, Value::Bool(value))
-                        }
-                    }
-                    name if STRING_PROPERTIES.contains(&name) => {
-                        if let Some(value) = value.get::<String>() {
-                            if let Ok(json_value) = serde_json::from_str::<Value>(&value) {
-                                callback(name, json_value)
-                            } else {
-                                callback(name, Value::String(value))
-                            }
-                        }
-                    }
-                    _ => {}
-                };
+            closure_local!(move |_: Video, name: &str, value: Option<Variant>| {
+                let value = value.and_then(|value| match name {
+                    name if FLOAT_PROPERTIES.contains(&name) => value
+                        .get::<f64>()
+                        .and_then(Number::from_f64)
+                        .map(Value::Number),
+                    name if BOOL_PROPERTIES.contains(&name) => value.get::<bool>().map(Value::Bool),
+                    name if STRING_PROPERTIES.contains(&name) => value
+                        .get::<String>()
+                        .map(|s| serde_json::from_str(&s).unwrap_or(Value::String(s))),
+                    _ => None,
+                });
+                callback(name, value);
             }),
         );
     }
@@ -63,6 +53,16 @@ impl Video {
             false,
             closure_local!(move |_: Video| {
                 callback();
+            }),
+        );
+    }
+
+    pub fn connect_seeked<T: Fn(f64) + 'static>(&self, callback: T) {
+        self.connect_closure(
+            "seeked",
+            false,
+            closure_local!(move |_: Video, position: f64| {
+                callback(position);
             }),
         );
     }

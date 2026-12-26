@@ -25,6 +25,14 @@ impl Mpris {
         self.imp().set_status(paused);
     }
 
+    pub fn set_duration(&self, duration: Option<f64>) {
+        self.imp().set_duration(duration);
+    }
+
+    pub fn set_position(&self, position: f64, seeked: bool) {
+        self.imp().set_position(position, seeked);
+    }
+
     pub fn set_metadata(&self, title: String, artist: Option<String>, art_url: Option<String>) {
         self.imp().set_metadata(title, artist, art_url);
     }

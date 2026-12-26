@@ -84,7 +84,7 @@ impl Default for Video {
 }
 
 impl Video {
-    fn on_event<T: Fn(Event)>(&self, callback: T) {
+    fn on_event<T: FnMut(Event)>(&self, mut callback: T) {
         while let Some(result) = self.mpv.borrow().wait_event(0.0) {
             match result {
                 Ok(event) => callback(event),
@@ -140,6 +140,9 @@ impl ObjectImpl for Video {
                     .param_types([str::static_type(), Variant::static_type()])
                     .build(),
                 Signal::builder("playback-started").build(),
+                Signal::builder("seeked")
+                    .param_types([f64::static_type()])
+                    .build(),
                 Signal::builder("playback-ended")
                     .param_types([str::static_type()])
                     .build(),
@@ -169,6 +172,7 @@ impl WidgetImpl for Video {
                 #[weak]
                 object,
                 async move {
+                    let mut seeking = false;
                     while let Ok(event) = receiver.recv_async().await {
                         match event {
                             EventCallback::Render => {
@@ -177,22 +181,31 @@ impl WidgetImpl for Video {
                             EventCallback::Events => {
                                 video.on_event(|event| match event {
                                     Event::StartFile => {
+                                        seeking = false;
                                         object.emit_by_name::<()>("playback-started", &[]);
+                                    }
+                                    Event::Seek => seeking = true,
+                                    Event::PlaybackRestart if seeking => {
+                                        seeking = false;
+                                        if let Ok(position) =
+                                            video.mpv.borrow().get_property::<f64>("time-pos")
+                                        {
+                                            object.emit_by_name::<()>("seeked", &[&position]);
+                                        }
                                     }
                                     Event::PropertyChange { name, change, .. } => {
                                         let value = match change {
                                             PropertyData::Str(v) => Some(v.to_variant()),
                                             PropertyData::Flag(v) => Some(v.to_variant()),
                                             PropertyData::Double(v) => Some(v.to_variant()),
-                                            _ => None,
+                                            PropertyData::None => None,
+                                            _ => return,
                                         };
 
-                                        if let Some(value) = value {
-                                            object.emit_by_name::<()>(
-                                                "property-changed",
-                                                &[&name, &value],
-                                            );
-                                        }
+                                        object.emit_by_name::<()>(
+                                            "property-changed",
+                                            &[&name, &value],
+                                        );
                                     }
                                     Event::EndFile(reason) => {
                                         let reason = match reason {

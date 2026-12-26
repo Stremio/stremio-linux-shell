@@ -115,10 +115,30 @@ impl ApplicationImpl for Application {
             }
         ));
 
+        video.connect_seeked(clone!(
+            #[weak]
+            mpris,
+            move |position| {
+                mpris.set_position(position, true);
+            }
+        ));
+
         video.connect_mpv_property_change(clone!(
             #[weak]
             webview,
+            #[weak]
+            mpris,
             move |name, value| {
+                match (name, value.as_ref().and_then(|v| v.as_f64())) {
+                    ("duration", duration) => mpris.set_duration(duration),
+                    ("time-pos", Some(position)) => mpris.set_position(position, false),
+                    _ => {}
+                }
+
+                let Some(value) = value else {
+                    return;
+                };
+
                 let message = ipc::create_response(IpcEvent::Mpv(IpcEventMpv::Change((
                     name.to_string(),
                     value,
