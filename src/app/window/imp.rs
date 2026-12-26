@@ -26,12 +26,25 @@ use crate::{
     utils::IS_DESKTOP_KDE,
 };
 
+/// The window as it was before entering picture in picture, restored when leaving it.
+#[derive(Clone, Copy, Debug)]
+pub struct SavedFrame {
+    pub width: i32,
+    pub height: i32,
+    pub maximized: bool,
+    pub width_request: i32,
+    pub height_request: i32,
+}
+
 #[derive(Default, glib::Properties, gtk::CompositeTemplate)]
 #[properties(wrapper_type = super::Window)]
 #[template(file = "window.ui")]
 pub struct Window {
     #[property(get, set)]
     decorations: Cell<bool>,
+    #[property(get)]
+    pub picture_in_picture: Cell<bool>,
+    pub pip_restore: Cell<Option<SavedFrame>>,
     #[template_child]
     header: TemplateChild<adw::HeaderBar>,
     #[template_child]
@@ -132,6 +145,15 @@ impl Window {
     pub fn show_header(&self, state: bool) {
         self.header.set_visible(self.decorations.get() && state);
     }
+
+    pub fn header_height(&self) -> i32 {
+        if self.header.is_visible() {
+            let (_, natural, _, _) = self.header.measure(gtk::Orientation::Vertical, -1);
+            natural
+        } else {
+            0
+        }
+    }
 }
 
 #[glib::object_subclass]
@@ -168,6 +190,19 @@ impl ObjectImpl for Window {
 
         self.obj().connect_fullscreened_notify(|window| {
             window.imp().show_header(!window.is_fullscreen());
+
+            // Fullscreen from the desktop (e.g. a shortcut) replaces the mini player too
+            if window.is_fullscreen() && window.picture_in_picture() {
+                window.set_picture_in_picture(false);
+            }
+        });
+
+        // Maximizing the mini player (header button, double click) means the user wants the
+        // big window back: leave picture in picture instead of fighting the desktop
+        self.obj().connect_maximized_notify(|window| {
+            if window.is_maximized() && window.picture_in_picture() {
+                window.set_picture_in_picture(false);
+            }
         });
     }
 }
@@ -215,17 +250,22 @@ impl WidgetImpl for Window {
 
         let remember_window_state = settings.boolean("remember-window-state");
         if remember_window_state {
-            let maximized = widget.is_maximized();
-            settings.set_boolean("window-maximized", maximized).ok();
+            // In the mini player, remember the window as it was before entering it
+            let (maximized, fullscreen, width, height) = match self.pip_restore.get() {
+                Some(saved) => (saved.maximized, false, saved.width, saved.height),
+                None => (
+                    widget.is_maximized(),
+                    widget.is_fullscreen(),
+                    widget.default_width(),
+                    widget.default_height(),
+                ),
+            };
 
-            let fullscreen = widget.is_fullscreen();
+            settings.set_boolean("window-maximized", maximized).ok();
             settings.set_boolean("window-fullscreen", fullscreen).ok();
 
             if !maximized && !fullscreen {
-                let height = widget.default_height();
                 settings.set_int("window-height", height).ok();
-
-                let width = widget.default_width();
                 settings.set_int("window-width", width).ok();
             }
         }
@@ -243,9 +283,16 @@ impl WindowImpl for Window {
     }
 
     fn close_request(&self) -> glib::Propagation {
+        let widget = self.obj();
+
+        // Closing the mini player returns to the full window instead of hiding the app
+        if self.picture_in_picture.get() {
+            widget.set_picture_in_picture(false);
+            return glib::Propagation::Stop;
+        }
+
         self.parent_close_request();
 
-        let widget = self.obj();
         widget.set_visible(false);
 
         glib::Propagation::Stop

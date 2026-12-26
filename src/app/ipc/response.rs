@@ -31,7 +31,7 @@ impl TryFrom<IpcEvent> for IpcMessageResponse {
                 args: None,
                 data: Some(json!({
                     "transport": {
-                        "properties": [[], ["", "shellVersion", "", VERSION], ["", "nativeAssSubtitles", "", "true"], ["", "nativeInterfaceScale", "", "true"]],
+                        "properties": [[], ["", "shellVersion", "", VERSION], ["", "nativeAssSubtitles", "", "true"], ["", "nativeInterfaceScale", "", "true"], ["", "pictureInPicture", "", "true"]],
                         "signals": [],
                         "methods": [["onEvent"]]
                     }
@@ -48,6 +48,18 @@ impl TryFrom<IpcEvent> for IpcMessageResponse {
                         "visible": true,
                         "visibility": 1,
                         "isFullscreen": state,
+                    }
+                ])),
+            }),
+            IpcEvent::PictureInPicture(enabled) => Ok(IpcMessageResponse {
+                id: 1,
+                r#type: 1,
+                object: TRANSPORT_NAME.to_owned(),
+                data: None,
+                args: Some(json!([
+                    "win-pip-changed",
+                    {
+                        "enabled": enabled,
                     }
                 ])),
             }),
