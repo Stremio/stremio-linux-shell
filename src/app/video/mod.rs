@@ -85,20 +85,21 @@ impl Video {
     }
 
     pub fn observe_mpv_property(&self, name: String) {
-        let widget = self.imp();
-
-        match name.as_str() {
-            name if FLOAT_PROPERTIES.contains(&name) => {
-                widget.observe_property(name, Format::Double);
+        let properties = [
+            (FLOAT_PROPERTIES, Format::Double),
+            (BOOL_PROPERTIES, Format::Flag),
+            (STRING_PROPERTIES, Format::String),
+        ];
+        let mut first_id = 1;
+        for (names, format) in properties {
+            if let Some(index) = names.iter().position(|&property| property == name) {
+                self.imp()
+                    .observe_property(&name, format, first_id + index as u64);
+                return;
             }
-            name if BOOL_PROPERTIES.contains(&name) => {
-                widget.observe_property(name, Format::Flag);
-            }
-            name if STRING_PROPERTIES.contains(&name) => {
-                widget.observe_property(name, Format::String);
-            }
-            _ => warn!("Failed to observe property {name}: Unsupported"),
-        };
+            first_id += names.len() as u64;
+        }
+        warn!("Failed to observe property {name}: Unsupported");
     }
 
     pub fn set_mpv_property(&self, name: String, value: Value) {
