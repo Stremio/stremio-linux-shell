@@ -9,7 +9,7 @@ license = "GPL-3.0-only"
 edition = "2024"
 
 [package.metadata.server]
-version = "v4.25.2"
+version = "v4.25.3"
 
 [features]
 offline-build = []
